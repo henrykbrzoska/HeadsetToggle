@@ -1,47 +1,57 @@
 # HeadsetToggle
 
-Ikona w zasobniku Windows 11, która jednym kliknięciem przełącza słuchawki Bluetooth między trybem
-**słuchawek** (stereo, bez mikrofonu) a **zestawu słuchawkowego** (z mikrofonem).
+A Windows 11 tray icon that switches Bluetooth headphones with one click between **headphones** (stereo, no microphone)
+and **headset** (with microphone).
 
-| Ikona | Tryb |
+**[Download the latest release](https://github.com/henrykbrzoska/HeadsetToggle/releases/latest)**: take the `-setup.exe`
+to install it, or `HeadsetToggle.exe` to run it without installing. No administrator rights needed. The files are not
+code-signed, so SmartScreen may warn about them.
+
+| Icon | Mode |
 |---|---|
-| niebieska | słuchawki: mikrofon słuchawek jest wyłączony, więc żaden program nie obniży jakości dźwięku |
-| pomarańczowa | zestaw: mikrofon słuchawek jest włączony i ustawiony jako domyślny |
-| szara | słuchawki nie są połączone |
+| blue | headphones: their microphone is off, so no program can lower the sound quality |
+| orange | headset: their microphone is on and is the default one |
+| grey | the headphones are not connected |
 
-- **Lewy przycisk** przełącza tryb.
-- **Prawy przycisk** otwiera menu: wybór trybu, uruchamianie z Windows, zakończenie programu.
+- **Left click** switches the mode.
+- **Right click** opens a menu: choose a mode, start with Windows, exit.
 
-## Jak to działa
+The interface is in Polish on a Polish Windows and in English everywhere else.
 
-Windows 11 sam przechodzi z A2DP (stereo) na Hands-Free, gdy jakiś program otworzy mikrofon słuchawek.
-HeadsetToggle włącza i wyłącza ten mikrofon oraz ustawia go jako domyślny. Po powrocie do trybu słuchawek
-przywraca poprzedni domyślny mikrofon. W trybie zestawu dźwięk pozostaje stereo, dopóki nic nie używa mikrofonu.
+## How it works
 
-„Zakończ” z powrotem włącza mikrofon słuchawek.
+Windows 11 goes from A2DP (stereo) to Hands-Free by itself as soon as a program opens the headphones' microphone.
+HeadsetToggle turns that microphone on and off and makes it the default one. When you go back to headphones, the previous
+default microphone returns. In headset mode the sound stays stereo until something uses the microphone.
 
-## Budowanie
+*Exit* turns the microphone back on.
 
-Wystarczy Windows, bez dodatkowych narzędzi:
+## Command line
+
+```
+HeadsetToggle.exe                 tray icon
+HeadsetToggle.exe --headphones    switch to headphones and exit
+HeadsetToggle.exe --headset       switch to headset and exit
+HeadsetToggle.exe --quit          close the running tray icon
+```
+
+Exit codes: `0` done, `1` error (for switching, see `%TEMP%\HeadsetToggle-error.txt`), `2` no connected headphones,
+`3` unknown option.
+
+## Building
+
+The program needs nothing but Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-## Wiersz poleceń
+The installer is made from `installer.iss` with [Inno Setup 6](https://jrsoftware.org/isinfo.php). A pushed `v*` tag
+builds both on GitHub Actions and publishes a release.
 
-```
-HeadsetToggle.exe                 ikona w zasobniku
-HeadsetToggle.exe --headphones    przełącz na słuchawki i zakończ
-HeadsetToggle.exe --headset       przełącz na zestaw i zakończ
-```
+## Limits
 
-Kody wyjścia: `0` przełączono, `1` błąd (szczegóły w `%TEMP%\HeadsetToggle-error.txt`), `2` brak połączonych słuchawek,
-`3` nieznana opcja.
-
-## Ograniczenia
-
-- Słuchawki są rozpoznawane po nazwie mikrofonu kończącej się na `Hands-Free`.
-- Przełączanie korzysta z `IPolicyConfig`, nieudokumentowanego interfejsu Windows.
-- Sprawdzone z jednym modelem: Soundcore Life Q30 na Windows 11.
-- Stan jest zapisywany w `HKCU\Software\HeadsetToggle`.
+- Headphones are recognised by a microphone whose device name ends with `Hands-Free`.
+- Switching uses `IPolicyConfig`, an undocumented Windows interface.
+- Tested with one model so far: Soundcore Life Q30.
+- The previous microphone is remembered in `HKCU\Software\HeadsetToggle`.

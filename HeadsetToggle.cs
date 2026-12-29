@@ -1,5 +1,5 @@
-// Ikona w zasobniku: przelacza sluchawki Bluetooth miedzy stereo (A2DP) a zestawem z mikrofonem (Hands-Free).
-// Kompilacja: C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /platform:x64 /codepage:65001 /r:System.Windows.Forms.dll /r:System.Drawing.dll HeadsetToggle.cs
+// Tray icon that switches Bluetooth headphones between stereo (A2DP) and headset mode with a microphone (Hands-Free).
+// Build with build.ps1; it needs nothing but the compiler that ships with Windows.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -9,6 +9,11 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+
+[assembly: System.Reflection.AssemblyTitle("HeadsetToggle")]
+[assembly: System.Reflection.AssemblyProduct("HeadsetToggle")]
+[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("0.1.0.0")]
 
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator { }
 [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -39,6 +44,10 @@ interface IPolicyConfig {
 }
 
 class Pair { public string Name, Stereo, Mic; }
+static class Text {
+    static readonly bool Polish = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "pl";
+    public static string T(string en, string pl) { return Polish ? pl : en; }
+}
 enum Mode { None, Headphones, Headset }
 
 static class Audio {
@@ -64,7 +73,7 @@ static class Audio {
         IMMDevice d; string id;
         return Enum().GetDefaultAudioEndpoint(flow, role, out d) == 0 && d.GetId(out id) == 0 ? id : null;
     }
-    // Sluchawki "X", ktore maja tez mikrofon "X Hands-Free". Polaczone maja pierwszenstwo.
+    // Headphones "X" that also have a microphone "X Hands-Free". Connected ones come first.
     public static Pair Find() {
         var stereo = new Dictionary<string, string>(); var mic = new Dictionary<string, string>();
         for (int flow = 0; flow < 2; flow++) {
@@ -100,24 +109,24 @@ static class Audio {
     }
     static readonly int[] Roles = { 0, 1, 2 };
 
-    // Windows 11 sam przechodzi w tryb zestawu, gdy program otworzy mikrofon sluchawek.
-    // Bez tego mikrofonu nic nie moze zepsuc dzwieku stereo.
+    // Windows 11 enters headset mode by itself when a program opens the headphones' microphone.
+    // Without that microphone nothing can spoil the stereo sound.
     public static void Set(Pair p, Mode m) {
         var pc = (IPolicyConfig)new PolicyConfig();
         if (m == Mode.Headset) {
             foreach (int r in Roles) { string c = Default(Capture, r); if (c != p.Mic) Saved.Put("mic" + r, c); }
-            Check(pc.SetEndpointVisibility(p.Mic, 1), "Nie udało się włączyć mikrofonu słuchawek");
-            Wait(p.Mic, "Mikrofon słuchawek się nie zgłosił");
-            foreach (int r in Roles) Check(pc.SetDefaultEndpoint(p.Mic, r), "Nie udało się ustawić mikrofonu");
+            Check(pc.SetEndpointVisibility(p.Mic, 1), Text.T("Could not enable the headphones' microphone", "Nie udało się włączyć mikrofonu słuchawek"));
+            Wait(p.Mic, Text.T("The headphones' microphone did not appear", "Mikrofon słuchawek się nie zgłosił"));
+            foreach (int r in Roles) Check(pc.SetDefaultEndpoint(p.Mic, r), Text.T("Could not set the default microphone", "Nie udało się ustawić mikrofonu"));
         } else {
             foreach (int r in Roles) {
                 string c = Saved.Get("mic" + r);
                 if (Default(Capture, r) == p.Mic && c != p.Mic && State(c) == Active) pc.SetDefaultEndpoint(c, r);
             }
-            Check(pc.SetEndpointVisibility(p.Mic, 0), "Nie udało się wyłączyć mikrofonu słuchawek");
+            Check(pc.SetEndpointVisibility(p.Mic, 0), Text.T("Could not disable the headphones' microphone", "Nie udało się wyłączyć mikrofonu słuchawek"));
         }
     }
-    // Przy wychodzeniu z programu: nie zostawiaj mikrofonu wylaczonego.
+    // On exit: do not leave the microphone switched off.
     public static void Release(Pair p) { if (p != null) ((IPolicyConfig)new PolicyConfig()).SetEndpointVisibility(p.Mic, 1); }
 }
 
@@ -141,11 +150,11 @@ class Tray : ApplicationContext {
         icons[Mode.None] = Draw("\uE7F6", Color.Gray);
         icons[Mode.Headphones] = Draw("\uE7F6", Color.FromArgb(76, 194, 255));
         icons[Mode.Headset] = Draw("\uE95B", Color.FromArgb(255, 170, 40));
-        phones = new ToolStripMenuItem("Słuchawki (stereo, bez mikrofonu)", null, delegate { Go(Mode.Headphones); });
-        headset = new ToolStripMenuItem("Zestaw słuchawkowy (z mikrofonem)", null, delegate { Go(Mode.Headset); });
-        auto = new ToolStripMenuItem("Uruchamiaj z Windows", null, delegate { SetAuto(!IsAuto()); });
+        phones = new ToolStripMenuItem(Text.T("Headphones (stereo, no microphone)", "Słuchawki (stereo, bez mikrofonu)"), null, delegate { Go(Mode.Headphones); });
+        headset = new ToolStripMenuItem(Text.T("Headset (with microphone)", "Zestaw słuchawkowy (z mikrofonem)"), null, delegate { Go(Mode.Headset); });
+        auto = new ToolStripMenuItem(Text.T("Start with Windows", "Uruchamiaj z Windows"), null, delegate { SetAuto(!IsAuto()); });
         var menu = new ContextMenuStrip();
-        menu.Items.AddRange(new ToolStripItem[] { phones, headset, new ToolStripSeparator(), auto, new ToolStripMenuItem("Zakończ", null, delegate { Quit(); }) });
+        menu.Items.AddRange(new ToolStripItem[] { phones, headset, new ToolStripSeparator(), auto, new ToolStripMenuItem(Text.T("Exit", "Zakończ"), null, delegate { Quit(); }) });
         menu.Opening += delegate { auto.Checked = IsAuto(); phones.Checked = mode == Mode.Headphones; headset.Checked = mode == Mode.Headset; phones.Enabled = headset.Enabled = mode != Mode.None && !busy; };
         icon.ContextMenuStrip = menu;
         icon.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Go(mode == Mode.Headset ? Mode.Headphones : Mode.Headset); };
@@ -159,22 +168,22 @@ class Tray : ApplicationContext {
     void Show(Mode m) {
         if (m == mode) return;
         mode = m; icon.Icon = icons[m];
-        string t = m == Mode.Headset ? "Zestaw z mikrofonem" : m == Mode.Headphones ? "Słuchawki stereo" : "Słuchawki niepołączone";
+        string t = m == Mode.Headset ? Text.T("Headset with microphone", "Zestaw z mikrofonem") : m == Mode.Headphones ? Text.T("Stereo headphones", "Słuchawki stereo") : Text.T("Headphones not connected", "Słuchawki niepołączone");
         if (pair != null) t += ": " + pair.Name;
         icon.Text = t.Length > 63 ? t.Substring(0, 63) : t;
     }
     void Go(Mode m) {
         if (busy) return;
-        if (mode == Mode.None) { icon.ShowBalloonTip(3000, "Słuchawki", "Nie widzę połączonych słuchawek Bluetooth z mikrofonem.", ToolTipIcon.Info); return; }
+        if (mode == Mode.None) { icon.ShowBalloonTip(3000, Text.T("Headphones", "Słuchawki"), Text.T("No connected Bluetooth headphones with a microphone found.", "Nie widzę połączonych słuchawek Bluetooth z mikrofonem."), ToolTipIcon.Info); return; }
         busy = true; var p = pair;
         var t = new Thread((ThreadStart)delegate {
             string error = null;
             try { Audio.Set(p, m); } catch (Exception e) { error = e.Message; }
-            ui.Post(delegate { busy = false; Refresh(); if (error != null) icon.ShowBalloonTip(5000, "Nie przełączono słuchawek", error, ToolTipIcon.Error); }, null);
+            ui.Post(delegate { busy = false; Refresh(); if (error != null) icon.ShowBalloonTip(5000, Text.T("Headphones were not switched", "Nie przełączono słuchawek"), error, ToolTipIcon.Error); }, null);
         });
         t.SetApartmentState(ApartmentState.MTA); t.IsBackground = true; t.Start();
     }
-    void Quit() { timer.Stop(); try { Audio.Release(pair); } catch (COMException) { } icon.Visible = false; ExitThread(); }
+    public void Quit() { timer.Stop(); try { Audio.Release(pair); } catch (COMException) { } icon.Visible = false; ExitThread(); }
     static bool IsAuto() { using (var k = Registry.CurrentUser.OpenSubKey(Run)) return k != null && k.GetValue(App) != null; }
     static void SetAuto(bool on) { using (var k = Registry.CurrentUser.CreateSubKey(Run)) if (on) k.SetValue(App, "\"" + Application.ExecutablePath + "\""); else k.DeleteValue(App, false); }
     static Icon Draw(string glyph, Color c) {
@@ -188,9 +197,25 @@ class Tray : ApplicationContext {
 }
 
 static class Program {
+    const string TrayMutex = "HeadsetToggle.Tray", QuitEvent = "HeadsetToggle.Quit";
+
+    // Used by the installer: ends the running icon, or just gives the microphone back if there is none.
+    static int StopTray() {
+        EventWaitHandle quit;
+        if (!EventWaitHandle.TryOpenExisting(QuitEvent, out quit)) { Audio.Release(Audio.Find()); return 0; }
+        using (quit) quit.Set();
+        for (int i = 0; i < 50; i++) {
+            Mutex m;
+            if (!Mutex.TryOpenExisting(TrayMutex, out m)) { Thread.Sleep(300); return 0; }
+            m.Dispose(); Thread.Sleep(100);
+        }
+        return 1;
+    }
+
     [STAThread] static int Main(string[] a) {
-        if (a.Length > 0) { // --headset | --headphones: przelacz i zakoncz (np. pod skrot klawiszowy)
+        if (a.Length > 0) { // switch and exit, e.g. from a keyboard shortcut
             try {
+                if (a[0] == "--quit") return StopTray();
                 var p = Audio.Find();
                 if (Audio.Current(p) == Mode.None) return 2;
                 if (a[0] == "--headset") Audio.Set(p, Mode.Headset); else if (a[0] == "--headphones") Audio.Set(p, Mode.Headphones); else return 3;
@@ -198,11 +223,17 @@ static class Program {
             } catch (Exception e) { File.WriteAllText(Path.Combine(Path.GetTempPath(), "HeadsetToggle-error.txt"), e.ToString()); return 1; }
         }
         bool first;
-        using (new Mutex(true, "HeadsetToggle.Tray", out first)) {
+        using (new Mutex(true, TrayMutex, out first)) {
             if (!first) return 0;
             Application.EnableVisualStyles();
             SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-            Application.Run(new Tray());
+            using (var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEvent)) {
+                var tray = new Tray();
+                var ui = SynchronizationContext.Current;
+                var wait = ThreadPool.RegisterWaitForSingleObject(quit, delegate { ui.Post(delegate { tray.Quit(); }, null); }, null, -1, true);
+                Application.Run(tray);
+                wait.Unregister(null);
+            }
         }
         return 0;
     }
